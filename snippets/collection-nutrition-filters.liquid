@@ -1,0 +1,780 @@
+{% comment %}Collection Page Nutrition Filters{% endcomment %}
+
+{% comment %} Generate product data from Shopify collection {% endcomment %}
+<script type="application/json" id="collection-product-data">
+  {
+    "products": [
+      {%- for product in collection.products -%}
+        {
+          "id": {{ product.id | json }},
+          "handle": {{ product.handle | json }},
+          "title": {{ product.title | json }},
+          "url": {{ product.url | json }},
+          {% comment %} Extract nutrition data from metafields {% endcomment %}
+          {% if product.metafields.custom.nutritional_information_panel.value %}
+            {% assign nutrition_data = product.metafields.custom.nutritional_information_panel.value %}
+            "nutrition": {
+              "serving_size": {{ nutrition_data.serving_size | default: '' | json }},
+              "nutrients": {
+                {% if nutrition_data.nutrients %}
+                  {% for nutrient in nutrition_data.nutrients %}
+                    {% assign nutrient_key = nutrient.name | handleize %}
+                    {% assign serving_value = 0 %}
+                    {% assign per_100g_value = 0 %}
+
+                    {% if nutrient.per_serving != blank %}
+                      {% assign nutrient_name_lower = nutrient.name | downcase %}
+                      {% if nutrient_name_lower contains 'energy' or nutrient_name_lower contains 'calorie' %}
+                        {% assign raw_serving = nutrient.per_serving | remove: 'kJ' | remove: 'kcal' | remove: 'cal' | remove: 'Cal' | strip | plus: 0 %}
+                        {% if nutrient.per_serving contains 'kJ' %}
+                          {% assign serving_value = raw_serving | times: 0.239 | round %}
+                        {% else %}
+                          {% assign serving_value = raw_serving %}
+                        {% endif %}
+                      {% else %}
+                        {% assign serving_value = nutrient.per_serving | remove: 'g' | remove: 'mg' | remove: 'mcg' | remove: 'μg' | remove: '%' | strip | plus: 0 %}
+                      {% endif %}
+                    {% endif %}
+
+                    {% if nutrient.per_100g != blank %}
+                      {% if nutrient_name_lower contains 'energy' or nutrient_name_lower contains 'calorie' %}
+                        {% assign raw_100g = nutrient.per_100g | remove: 'kJ' | remove: 'kcal' | remove: 'cal' | remove: 'Cal' | strip | plus: 0 %}
+                        {% if nutrient.per_100g contains 'kJ' %}
+                          {% assign per_100g_value = raw_100g | times: 0.239 | round %}
+                        {% else %}
+                          {% assign per_100g_value = raw_100g %}
+                        {% endif %}
+                      {% else %}
+                        {% assign per_100g_value = nutrient.per_100g | remove: 'g' | remove: 'mg' | remove: 'mcg' | remove: 'μg' | remove: '%' | strip | plus: 0 %}
+                      {% endif %}
+                    {% endif %}
+
+                    "{{ nutrient_key }}": {
+                      "name": {{ nutrient.name | json }},
+                      "per_serving": {{ serving_value }},
+                      "per_100g": {{ per_100g_value }}
+                    }{% unless forloop.last %},{% endunless %}
+                  {% endfor %}
+                {% endif %}
+              }
+            }
+          {% else %}
+            "nutrition": null
+          {% endif %}
+        }{% unless forloop.last %},{% endunless %}
+      {%- endfor -%}
+    ]
+  }
+</script>
+
+<div class="nutrition-filters" id="nutritionFilters">
+  <div class="filter-header">
+    <h3>Nutrition Filters</h3>
+  </div>
+
+  <div class="filter-tabs">
+    <button class="tab-btn active" data-tab="filter">Filter By</button>
+    <button class="tab-btn" data-tab="sort">Sort By</button>
+  </div>
+
+  <!-- Filter Tab -->
+  <div class="tab-content active" id="filter-tab">
+    <div class="filter-grid">
+      <!-- Calories Filter -->
+      <div class="filter-item">
+        <label for="caloriesFilter">Calories (min)</label>
+        <input type="range" id="caloriesFilter" min="0" max="1000" value="0" step="10">
+        <span class="filter-value"><span id="caloriesValue">0</span> cal+</span>
+      </div>
+
+      <!-- Protein Filter -->
+      <div class="filter-item">
+        <label for="proteinFilter">Protein (min)</label>
+        <input type="range" id="proteinFilter" min="0" max="50" value="0" step="1">
+        <span class="filter-value"><span id="proteinValue">0</span> g+</span>
+      </div>
+
+      <!-- Fat Filter -->
+      <div class="filter-item">
+        <label for="fatFilter">Fat (max)</label>
+        <input type="range" id="fatFilter" min="0" max="50" value="50" step="1">
+        <span class="filter-value"><span id="fatValue">50</span> g max</span>
+      </div>
+
+      <!-- Carbs Filter -->
+      <div class="filter-item">
+        <label for="carbsFilter">Carbs (max)</label>
+        <input type="range" id="carbsFilter" min="0" max="100" value="100" step="1">
+        <span class="filter-value"><span id="carbsValue">100</span> g max</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- Sort Tab -->
+  <div class="tab-content" id="sort-tab">
+    <div class="sort-container">
+      <label for="nutritionSort">Sort products by:</label>
+      <select id="nutritionSort">
+        <option value="">Default Order</option>
+        <option value="calories-serving-asc">Calories: Low to High</option>
+        <option value="calories-serving-desc">Calories: High to Low</option>
+        <option value="protein-serving-desc">Protein: High to Low</option>
+        <option value="protein-serving-asc">Protein: Low to High</option>
+        <option value="fat-total-serving-asc">Fat: Low to High</option>
+        <option value="fat-total-serving-desc">Fat: High to Low</option>
+      </select>
+    </div>
+  </div>
+
+  <!-- Results and Controls -->
+  <div class="filter-footer">
+    <div class="results-info">
+      <span class="results-count">
+        <span id="resultsCount">{{ collection.products.size }}</span> products found
+      </span>
+      <div class="active-filters" id="activeFilters"></div>
+    </div>
+    <button type="button" id="clearFilters" class="clear-btn">Clear All Filters</button>
+  </div>
+</div>
+
+<style>
+  .nutrition-filters {
+    background: #ffffff;
+    border: 1px solid #ddd;
+    border-radius: 8px;
+    padding: 0;
+    margin-bottom: 2rem;
+    max-width: 1000px;
+    margin-left: auto;
+    margin-right: auto;
+    overflow: hidden;
+    position: relative;
+    z-index: 1;
+  }
+
+  .filter-header {
+    background: #f8f9fa;
+    padding: 2rem;
+    text-align: center;
+    border-bottom: 1px solid #ddd;
+  }
+
+  .filter-header h3 {
+    margin: 0;
+    font-size: 2rem;
+    font-weight: 600;
+    color: #333;
+  }
+
+  .filter-tabs {
+    display: flex;
+    background: #f0f0f0;
+    border-bottom: 1px solid #ddd;
+  }
+
+  .tab-btn {
+    flex: 1;
+    padding: 1.2rem 2rem;
+    background: none;
+    border: none;
+    font-size: 1.5rem;
+    font-weight: 500;
+    color: #666;
+    cursor: pointer;
+    transition: all 0.3s ease;
+    position: relative;
+  }
+
+  .tab-btn.active {
+    background: #ffffff;
+    color: #007cba;
+    font-weight: 600;
+  }
+
+  .tab-btn.active::after {
+    content: '';
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    right: 0;
+    height: 3px;
+    background: #007cba;
+  }
+
+  .tab-btn:hover:not(.active) {
+    background: #e8e8e8;
+    color: #333;
+  }
+
+  .tab-content {
+    display: none;
+    padding: 2rem;
+    min-height: 200px;
+    max-height: 200px;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+
+  .tab-content.active {
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+  }
+
+  .filter-grid {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 1.5rem;
+    align-items: flex-start;
+  }
+
+  .filter-item {
+    flex: 1;
+    min-width: 200px;
+    padding: 1rem;
+    border: 1px solid #e0e0e0;
+    border-radius: 6px;
+    background: #fafafa;
+  }
+
+  .filter-item label {
+    display: block;
+    font-size: 1.4rem;
+    font-weight: 500;
+    color: #333;
+    margin-bottom: 1rem;
+  }
+
+  .filter-item input[type='range'] {
+    width: 100%;
+    height: 6px;
+    -webkit-appearance: none;
+    appearance: none;
+    background: #ddd;
+    border-radius: 3px;
+    outline: none;
+    margin-bottom: 0.8rem;
+  }
+
+  .filter-item input[type='range']::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #007cba;
+    cursor: pointer;
+    border: 2px solid white;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+  }
+
+  .filter-item input[type='range']::-moz-range-thumb {
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #007cba;
+    cursor: pointer;
+    border: 2px solid white;
+    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+  }
+
+  .filter-value {
+    font-size: 1.3rem;
+    font-weight: 500;
+    color: #007cba;
+    text-align: center;
+    display: block;
+  }
+
+  .sort-container {
+    max-width: 500px;
+    margin: 0 auto;
+    text-align: center;
+    flex-shrink: 0;
+    height: auto;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-start;
+  }
+
+  .sort-container label {
+    display: block;
+    font-size: 1.6rem;
+    font-weight: 500;
+    color: #333;
+    margin-bottom: 1.5rem;
+  }
+
+  .sort-container select {
+    width: 100%;
+    padding: 1.2rem;
+    border: 1px solid #ddd;
+    border-radius: 6px;
+    background: #ffffff;
+    color: #333;
+    font-size: 1.4rem;
+    cursor: pointer;
+  }
+
+  .sort-container select:focus {
+    border-color: #007cba;
+    outline: none;
+    box-shadow: 0 0 0 2px rgba(0, 124, 186, 0.2);
+  }
+
+  .filter-footer {
+    background: #f8f9fa;
+    padding: 1.5rem;
+    border-top: 1px solid #ddd;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+
+  .results-count {
+    font-size: 1.5rem;
+    font-weight: 600;
+    color: #333;
+    margin-bottom: 1rem;
+    display: block;
+  }
+
+  .active-filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+  }
+
+  .filter-tag {
+    background: #007cba;
+    color: white;
+    padding: 0.4rem 0.8rem;
+    border-radius: 4px;
+    font-size: 1.2rem;
+    font-weight: 500;
+  }
+
+  .clear-btn {
+    background: #dc3545;
+    color: white;
+    border: none;
+    padding: 1rem 2rem;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 1.4rem;
+    font-weight: 500;
+    transition: background-color 0.3s ease;
+  }
+
+  .clear-btn:hover {
+    background: #c82333;
+  }
+
+  .product-hidden {
+    display: none !important;
+  }
+
+  /* Mobile Styles */
+  @media screen and (max-width: 768px) {
+    .nutrition-filters {
+      margin-left: 1rem;
+      margin-right: 1rem;
+    }
+
+    .filter-header {
+      padding: 1.5rem;
+    }
+
+    .filter-header h3 {
+      font-size: 1.8rem;
+    }
+
+    .tab-btn {
+      padding: 1rem 1.5rem;
+      font-size: 1.3rem;
+    }
+
+    .tab-content {
+      padding: 1.5rem;
+      min-height: 180px;
+      max-height: 180px;
+    }
+
+    .filter-grid {
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+      align-items: stretch;
+    }
+
+    .filter-footer {
+      flex-direction: column;
+      gap: 1rem;
+      text-align: center;
+    }
+
+    .clear-btn {
+      width: 100%;
+    }
+  }
+
+  @media screen and (max-width: 480px) {
+    .nutrition-filters {
+      margin-left: 0.5rem;
+      margin-right: 0.5rem;
+      border-radius: 4px;
+    }
+
+    .filter-header {
+      padding: 1rem;
+    }
+
+    .filter-header h3 {
+      font-size: 1.6rem;
+    }
+
+    .tab-btn {
+      padding: 0.8rem 1rem;
+      font-size: 1.2rem;
+    }
+
+    .tab-content {
+      padding: 1rem;
+      min-height: 160px;
+      max-height: 160px;
+    }
+
+    .filter-item {
+      flex: none;
+      min-width: auto;
+      padding: 0.8rem;
+    }
+
+    .filter-item label {
+      font-size: 1.3rem;
+    }
+
+    .sort-container label {
+      font-size: 1.4rem;
+    }
+  }
+</style>
+
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    // Get product data from Shopify collection
+    let collectionData = null;
+    let productElements = [];
+    let originalProductOrder = []; // Store original order for reset
+
+    try {
+      const dataScript = document.getElementById('collection-product-data');
+      if (dataScript) {
+        collectionData = JSON.parse(dataScript.textContent);
+      } else {
+        console.error('Collection product data not found');
+        return;
+      }
+    } catch (error) {
+      console.error('Error parsing collection data:', error);
+      return;
+    }
+
+    // Find product grid and elements
+    function findProductElements() {
+      const productGrid =
+        document.getElementById('product-grid') ||
+        document.querySelector('.product-grid') ||
+        document.querySelector('ul.grid');
+
+      if (productGrid) {
+        productElements = Array.from(productGrid.children);
+        // Store original order for reset functionality
+        originalProductOrder = [...productElements];
+
+        // Match product elements with collection data by index
+        productElements.forEach((element, index) => {
+          if (collectionData.products[index]) {
+            element.dataset.productId = collectionData.products[index].id;
+            element.dataset.productIndex = index;
+          }
+        });
+      } else {
+        console.error('Product grid not found');
+      }
+    }
+
+    // Elements
+    const filters = {
+      calories: document.getElementById('caloriesFilter'),
+      protein: document.getElementById('proteinFilter'),
+      fat: document.getElementById('fatFilter'),
+      carbs: document.getElementById('carbsFilter'),
+    };
+
+    const sortSelect = document.getElementById('nutritionSort');
+    const clearBtn = document.getElementById('clearFilters');
+    const resultsCount = document.getElementById('resultsCount');
+    const activeFiltersDiv = document.getElementById('activeFilters');
+
+    // Tab functionality
+    const tabBtns = document.querySelectorAll('.tab-btn');
+    const tabContents = document.querySelectorAll('.tab-content');
+
+    tabBtns.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const targetTab = btn.dataset.tab;
+
+        // Update tab buttons
+        tabBtns.forEach((b) => b.classList.remove('active'));
+        btn.classList.add('active');
+
+        // Update tab content
+        tabContents.forEach((content) => {
+          content.classList.remove('active');
+          if (content.id === targetTab + '-tab') {
+            content.classList.add('active');
+          }
+        });
+      });
+    });
+
+    // Get nutrition value from product data
+    function getNutritionValue(productData, nutrientType) {
+      if (!productData.nutrition || !productData.nutrition.nutrients) {
+        return 0;
+      }
+
+      const nutrients = productData.nutrition.nutrients;
+
+      // Map different nutrient names to standardized keys
+      const nutrientMapping = {
+        calories: ['calories', 'energy'],
+        protein: ['protein'],
+        fat: ['fat-total', 'fat', 'total-fat'],
+        carbs: ['carbohydrate', 'carbohydrates', 'carbs'],
+      };
+
+      const possibleKeys = nutrientMapping[nutrientType] || [nutrientType];
+
+      for (const key of possibleKeys) {
+        if (nutrients[key]) {
+          return parseFloat(nutrients[key].per_serving) || 0;
+        }
+      }
+
+      return 0;
+    }
+
+    // Update filter displays
+    function updateFilterDisplays() {
+      const caloriesVal = filters.calories.value;
+      const proteinVal = filters.protein.value;
+      const fatVal = filters.fat.value;
+      const carbsVal = filters.carbs.value;
+
+      document.getElementById('caloriesValue').textContent = caloriesVal;
+      document.getElementById('proteinValue').textContent = proteinVal;
+      document.getElementById('fatValue').textContent = fatVal;
+      document.getElementById('carbsValue').textContent = carbsVal;
+    }
+
+    // Apply filters and sorting
+    function applyFilters() {
+      if (!collectionData || !collectionData.products) {
+        console.error('No collection data available');
+        return;
+      }
+
+      let visibleCount = 0;
+
+      const caloriesMin = parseInt(filters.calories.value) || 0;
+      const proteinMin = parseInt(filters.protein.value) || 0;
+      const fatMax = parseInt(filters.fat.value) || 999;
+      const carbsMax = parseInt(filters.carbs.value) || 999;
+
+      // Create product pairs with their data
+      const productPairs = productElements
+        .map((element, index) => {
+          const productData = collectionData.products[index];
+          return {
+            element: element,
+            data: productData,
+            index: index,
+          };
+        })
+        .filter((pair) => pair.data); // Only include pairs with valid data
+
+      // Filter products
+      productPairs.forEach(({ element, data }) => {
+        let showProduct = true;
+
+        if (data.nutrition) {
+          const calories = getNutritionValue(data, 'calories');
+          const protein = getNutritionValue(data, 'protein');
+          const fat = getNutritionValue(data, 'fat');
+          const carbs = getNutritionValue(data, 'carbs');
+
+          // Apply filter logic
+          showProduct = calories >= caloriesMin && protein >= proteinMin && fat <= fatMax && carbs <= carbsMax;
+        } else {
+          // No nutrition data - show if no filters are active
+          const hasActiveFilters = caloriesMin > 0 || proteinMin > 0 || fatMax < 50 || carbsMax < 100;
+          showProduct = !hasActiveFilters;
+        }
+
+        if (showProduct) {
+          element.style.display = '';
+          element.classList.remove('product-hidden');
+          visibleCount++;
+        } else {
+          element.style.display = 'none';
+          element.classList.add('product-hidden');
+        }
+      });
+
+      const container = productElements[0]?.parentElement;
+      if (container && productPairs.length > 0) {
+        const fragment = document.createDocumentFragment();
+
+        if (sortSelect.value) {
+          const [nutrient, metric, direction] = sortSelect.value.split('-');
+
+          const visiblePairs = productPairs.filter(({ element }) => !element.classList.contains('product-hidden'));
+
+          visiblePairs.sort((a, b) => {
+            const aValue = getNutritionValue(a.data, nutrient);
+            const bValue = getNutritionValue(b.data, nutrient);
+            return direction === 'desc' ? bValue - aValue : aValue - bValue;
+          });
+
+          // First append all visible sorted products
+          visiblePairs.forEach(({ element }) => {
+            fragment.appendChild(element);
+          });
+
+          // Then append any remaining hidden products
+          productPairs
+            .filter(({ element }) => element.classList.contains('product-hidden'))
+            .forEach(({ element }) => {
+              if (!fragment.contains(element)) {
+                fragment.appendChild(element);
+              }
+            });
+        } else {
+          // Use original order but only show visible products first
+          originalProductOrder.forEach((element) => {
+            if (!element.classList.contains('product-hidden')) {
+              fragment.appendChild(element);
+            }
+          });
+
+          // Then append hidden products in original order
+          originalProductOrder.forEach((element) => {
+            if (element.classList.contains('product-hidden') && !fragment.contains(element)) {
+              fragment.appendChild(element);
+            }
+          });
+        }
+
+        // Clear container and append reordered fragment
+        container.innerHTML = '';
+        container.appendChild(fragment);
+      }
+
+      // Update results count
+      resultsCount.textContent = visibleCount;
+
+      // Update active filters display
+      updateActiveFiltersDisplay();
+    }
+
+    // Update active filters display
+    function updateActiveFiltersDisplay() {
+      const activeFilters = [];
+
+      if (filters.calories.value > 0) {
+        activeFilters.push(`Calories: ${filters.calories.value}+ cal`);
+      }
+      if (filters.protein.value > 0) {
+        activeFilters.push(`Protein: ${filters.protein.value}+ g`);
+      }
+      if (filters.fat.value < 50) {
+        activeFilters.push(`Fat: ≤${filters.fat.value}g`);
+      }
+      if (filters.carbs.value < 100) {
+        activeFilters.push(`Carbs: ≤${filters.carbs.value}g`);
+      }
+      if (sortSelect.value) {
+        const sortText = sortSelect.options[sortSelect.selectedIndex].text;
+        activeFilters.push(`Sort: ${sortText}`);
+      }
+
+      activeFiltersDiv.innerHTML = activeFilters.map((filter) => `<span class="filter-tag">${filter}</span>`).join('');
+    }
+
+    // Event listeners
+    Object.values(filters).forEach((filter) => {
+      if (filter) {
+        filter.addEventListener('input', () => {
+          updateFilterDisplays();
+          applyFilters();
+        });
+      }
+    });
+
+    if (sortSelect) {
+      sortSelect.addEventListener('change', applyFilters);
+    }
+
+    if (clearBtn) {
+      clearBtn.addEventListener('click', () => {
+        // Reset all filters to their default values
+        filters.calories.value = 0;
+        filters.protein.value = 0;
+        filters.fat.value = 50; // Reset to max value from HTML
+        filters.carbs.value = 100; // Reset to max value from HTML
+        sortSelect.value = '';
+
+        // Restore original product order
+        const container = productElements[0]?.parentElement;
+        if (container && originalProductOrder.length > 0) {
+          const fragment = document.createDocumentFragment();
+          originalProductOrder.forEach((element) => {
+            // Show all products and remove hidden class
+            element.style.display = '';
+            element.classList.remove('product-hidden');
+            fragment.appendChild(element);
+          });
+
+          // Clear container and append original order
+          container.innerHTML = '';
+          container.appendChild(fragment);
+        } else {
+          // Fallback: just show all current products
+          productElements.forEach((element) => {
+            element.style.display = '';
+            element.classList.remove('product-hidden');
+          });
+        }
+
+        updateFilterDisplays();
+        updateActiveFiltersDisplay();
+        resultsCount.textContent = productElements.length;
+      });
+    }
+
+    // Initialize
+    findProductElements();
+    updateFilterDisplays();
+    updateActiveFiltersDisplay();
+
+    // Initial application
+    setTimeout(() => {
+      applyFilters();
+    }, 100);
+
+    console.log('Nutrition Filters Initialized');
+  });
+</script>

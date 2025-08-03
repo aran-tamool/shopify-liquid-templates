@@ -1,0 +1,472 @@
+{% comment %} Nutritional Information{% endcomment %}
+
+{%- liquid
+  assign has_ingredients = false
+  assign has_allergens = false
+  assign has_nip = false
+
+  if product.metafields.custom.ingredients.value != blank
+    assign has_ingredients = true
+  endif
+
+  if product.metafields.custom.allergens.value != blank
+    assign has_allergens = true
+  endif
+
+  if product.metafields.custom.nutritional_information_panel.value != blank
+    assign has_nip = true
+  endif
+-%}
+
+{%- liquid
+  if has_nip
+    assign nip_data = product.metafields.custom.nutritional_information_panel.value
+    assign nutrition_data_attributes = ''
+    assign sortable_values = ''
+
+    if nip_data.nutrients
+      for nutrient in nip_data.nutrients
+        assign nutrient_name_lower = nutrient.name | downcase
+        assign nutrient_key = nutrient.name | handleize
+        assign serving_value = 0
+        assign per_100g_value = 0
+
+        if nutrient.per_serving != blank
+          if nutrient_name_lower contains 'energy' or nutrient_name_lower contains 'calorie'
+            assign raw_serving = nutrient.per_serving | remove: 'kJ' | remove: 'kcal' | remove: 'cal' | plus: 0
+            if nutrient.per_serving contains 'kJ'
+              assign serving_value = raw_serving | times: 0.239 | round
+            else
+              assign serving_value = raw_serving
+            endif
+          else
+            assign serving_value = nutrient.per_serving | remove: 'g' | remove: 'mg' | remove: 'mcg' | remove: 'μg' | remove: '%' | plus: 0
+          endif
+        endif
+
+        if nutrient.per_100g != blank
+          if nutrient_name_lower contains 'energy' or nutrient_name_lower contains 'calorie'
+            assign raw_100g = nutrient.per_100g | remove: 'kJ' | remove: 'kcal' | remove: 'cal' | plus: 0
+            if nutrient.per_100g contains 'kJ'
+              assign per_100g_value = raw_100g | times: 0.239 | round
+            else
+              assign per_100g_value = raw_100g
+            endif
+          else
+            assign per_100g_value = nutrient.per_100g | remove: 'g' | remove: 'mg' | remove: 'mcg' | remove: 'μg' | remove: '%' | plus: 0
+          endif
+        endif
+
+        assign serving_attr = 'data-' | append: nutrient_key | append: '-serving="' | append: serving_value | append: '" '
+        assign per_100g_attr = 'data-' | append: nutrient_key | append: '-100g="' | append: per_100g_value | append: '" '
+        assign nutrition_data_attributes = nutrition_data_attributes | append: serving_attr | append: per_100g_attr
+      endfor
+    endif
+  endif
+-%}
+
+{% if has_ingredients or has_allergens or has_nip %}
+  <div class="nutrition-accordion" data-nutrition-accordion>
+    <!-- Ingredients Section -->
+    {% if has_ingredients or has_allergens %}
+      <div class="accordion-item">
+        <button
+          class="accordion-header"
+          aria-expanded="false"
+          aria-controls="ingredients-content"
+          data-accordion-trigger
+        >
+          <h3>Ingredients</h3>
+          <svg class="accordion-icon" viewBox="0 0 24 24" width="24" height="24">
+            <path d="M12 6v6m0 0v6m0-6h6m-6 0H6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </button>
+        <div class="accordion-content" id="ingredients-content" data-accordion-content aria-hidden="true">
+          <div class="accordion-inner">
+            {% if has_ingredients %}
+              <div class="ingredients-text">
+                {% comment %} Parse the rich text structure for bold formatting {% endcomment %}
+                {% assign ingredients_data = product.metafields.custom.ingredients.value %}
+                {% if ingredients_data.children %}
+                  {% for paragraph in ingredients_data.children %}
+                    {% if paragraph.children %}
+                      <p>
+                        {% for text_node in paragraph.children %}
+                          {% if text_node.bold %}
+                            <strong>{{ text_node.value }}</strong>
+                          {% else %}
+                            {{ text_node.value }}
+                          {% endif %}
+                        {% endfor %}
+                      </p>
+                    {% endif %}
+                  {% endfor %}
+                {% else %}
+                  <p>{{ product.metafields.custom.ingredients.value }}</p>
+                {% endif %}
+              </div>
+            {% endif %}
+
+            {% if has_allergens %}
+              <div class="allergens-info">
+                {% comment %} Parse the rich text structure for allergen formatting {% endcomment %}
+                {% assign allergens_data = product.metafields.custom.allergens.value %}
+                {% if allergens_data.children %}
+                  {% for paragraph in allergens_data.children %}
+                    {% if paragraph.children %}
+                      <p>
+                        {% for text_node in paragraph.children %}
+                          {% if text_node.bold %}
+                            {% comment %} Handle line breaks within bold text {% endcomment %}
+                            {% assign text_with_breaks = text_node.value | newline_to_br %}
+                            <strong>{{ text_with_breaks }}</strong>
+                          {% else %}
+                            {% assign text_with_breaks = text_node.value | newline_to_br %}
+                            {{ text_with_breaks }}
+                          {% endif %}
+                        {% endfor %}
+                      </p>
+                    {% endif %}
+                  {% endfor %}
+                {% else %}
+                  <p>{{ product.metafields.custom.allergens.value }}</p>
+                {% endif %}
+              </div>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+    {% endif %}
+
+    <!-- Nutritional Information Section -->
+    {% if has_nip %}
+      <div class="accordion-item">
+        <button
+          class="accordion-header"
+          aria-expanded="false"
+          aria-controls="nutrition-content"
+          data-accordion-trigger
+        >
+          <h3>Nutritional Information</h3>
+          <svg class="accordion-icon" viewBox="0 0 24 24" width="24" height="24">
+            <path d="M12 6v6m0 0v6m0-6h6m-6 0H6" stroke="currentColor" stroke-width="2" stroke-linecap="round"/>
+          </svg>
+        </button>
+        <div class="accordion-content" id="nutrition-content" data-accordion-content aria-hidden="true">
+          <div class="accordion-inner">
+            {% comment %} Get the JSON data {% endcomment %}
+            {% assign nip_json = product.metafields.custom.nutritional_information_panel.value %}
+
+            {% if nip_json.serving_size %}
+              <p class="serving-size"><strong>Serving size:</strong> {{ nip_json.serving_size }}</p>
+            {% endif %}
+
+            {% comment %} Display nutrition table - future-proofed for different product types {% endcomment %}
+            {% if nip_json.nutrients and nip_json.nutrients.size > 0 %}
+              <div class="nutrition-table-wrapper">
+                <table class="nutrition-table">
+                  <thead>
+                    <tr>
+                      <th scope="col">Nutrient</th>
+                      <th scope="col">Per Serving</th>
+                      <th scope="col">Per 100g</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {% for nutrient in nip_json.nutrients %}
+                      <tr>
+                        <td>{{ nutrient.name | default: 'Unknown Nutrient' }}</td>
+                        <td>{{ nutrient.per_serving | default: '-' }}</td>
+                        <td>{{ nutrient.per_100g | default: '-' }}</td>
+                      </tr>
+                    {% endfor %}
+                  </tbody>
+                </table>
+              </div>
+
+              <div
+                class="sortable-nutrition-data"
+                style="display: none;"
+                data-product-id="{{ product.id }}"
+                {{ nutrition_data_attributes }}
+              ></div>
+
+              <script type="application/json" class="nutrition-filter-data" data-product-id="{{ product.id }}">
+                {
+                  "productId": {{ product.id | json }},
+                  "nutritionData": {
+                    {% if nip_data.nutrients %}
+                      {% for nutrient in nip_data.nutrients %}
+                        {% assign nutrient_key = nutrient.name | handleize %}
+                        {% assign nutrient_name_lower = nutrient.name | downcase %}
+
+                        {% comment %} Calculate serving and 100g values {% endcomment %}
+                        {% assign serving_value = 0 %}
+                        {% assign per_100g_value = 0 %}
+
+                        {% if nutrient.per_serving != blank %}
+                          {% if nutrient_name_lower contains 'energy' or nutrient_name_lower contains 'calorie' %}
+                            {% assign raw_serving = nutrient.per_serving | remove: 'kJ' | remove: 'kcal' | remove: 'cal' | plus: 0 %}
+                            {% if nutrient.per_serving contains 'kJ' %}
+                              {% assign serving_value = raw_serving | times: 0.239 | round %}
+                            {% else %}
+                              {% assign serving_value = raw_serving %}
+                            {% endif %}
+                          {% else %}
+                            {% assign serving_value = nutrient.per_serving | remove: 'g' | remove: 'mg' | remove: 'mcg' | remove: 'μg' | remove: '%' | plus: 0 %}
+                          {% endif %}
+                        {% endif %}
+
+                        {% if nutrient.per_100g != blank %}
+                          {% if nutrient_name_lower contains 'energy' or nutrient_name_lower contains 'calorie' %}
+                            {% assign raw_100g = nutrient.per_100g | remove: 'kJ' | remove: 'kcal' | remove: 'cal' | plus: 0 %}
+                            {% if nutrient.per_100g contains 'kJ' %}
+                              {% assign per_100g_value = raw_100g | times: 0.239 | round %}
+                            {% else %}
+                              {% assign per_100g_value = raw_100g %}
+                            {% endif %}
+                          {% else %}
+                            {% assign per_100g_value = nutrient.per_100g | remove: 'g' | remove: 'mg' | remove: 'mcg' | remove: 'μg' | remove: '%' | plus: 0 %}
+                          {% endif %}
+                        {% endif %}
+
+                        "{{ nutrient_key }}": {
+                          "name": {{ nutrient.name | json }},
+                          "perServing": {{ serving_value | json }},
+                          "per100g": {{ per_100g_value | json }},
+                          "perServingRaw": {{ nutrient.per_serving | default: '' | json }},
+                          "per100gRaw": {{ nutrient.per_100g | default: '' | json }}
+                        }{% unless forloop.last %},{% endunless %}
+                      {% endfor %}
+                    {% endif %}
+                  }
+                }
+              </script>
+            {% elsif has_nip %}
+              {% comment %} Fallback if NIP data exists but nutrients array is empty {% endcomment %}
+              <p class="no-nutrition-msg">Nutritional information is being updated.</p>
+            {% endif %}
+          </div>
+        </div>
+      </div>
+    {% endif %}
+  </div>
+
+  <style>
+    .nutrition-accordion {
+      margin: 2rem 0;
+      border: 1px solid rgb(var(--color-border));
+      border-radius: 8px;
+      overflow: hidden;
+      background: rgb(var(--color-background));
+    }
+
+    .accordion-item {
+      border-bottom: 1px solid rgb(var(--color-border));
+    }
+
+    .accordion-item:last-child {
+      border-bottom: none;
+    }
+
+    .accordion-header {
+      width: 100%;
+      padding: 1.5rem;
+      background: transparent;
+      border: none;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      cursor: pointer;
+      transition: background-color 0.3s ease;
+      text-align: left;
+      font-family: inherit;
+      color: rgb(var(--color-foreground));
+    }
+
+    .accordion-header:hover {
+      background: rgb(var(--color-background-2));
+    }
+
+    .accordion-header h3 {
+      margin: 0;
+      font-size: 1.6rem;
+      font-weight: 500;
+      line-height: 1.3;
+    }
+
+    .accordion-icon {
+      flex-shrink: 0;
+      transition: transform 0.3s ease;
+      color: rgb(var(--color-foreground));
+    }
+
+    .accordion-header[aria-expanded='true'] .accordion-icon {
+      transform: rotate(45deg);
+    }
+
+    .accordion-content {
+      overflow: hidden;
+      transition: max-height 0.3s ease-out;
+      max-height: 0;
+    }
+
+    .accordion-content[aria-hidden='false'] {
+      max-height: 1000px;
+    }
+
+    .accordion-inner {
+      padding: 0 1.5rem 1.5rem;
+    }
+
+    .serving-size {
+      margin: 0 0 1.5rem 0;
+      font-size: 1.4rem;
+      color: rgb(var(--color-foreground));
+    }
+
+    .ingredients-text {
+      margin-bottom: 1.5rem;
+      line-height: 1.6;
+      font-size: 1.4rem;
+      color: rgb(var(--color-foreground));
+    }
+
+    .allergens-info {
+      font-size: 1.4rem;
+      line-height: 1.6;
+    }
+
+    .allergens-info p {
+      margin: 0 0 0.8rem 0;
+    }
+
+    .allergens-info p:last-child {
+      margin-bottom: 0;
+    }
+
+    .allergens-info strong {
+      font-weight: 600;
+    }
+
+    .allergens-info > p:first-child {
+      margin-top: 0;
+    }
+
+    .no-nutrition-msg {
+      font-style: italic;
+      color: rgb(var(--color-foreground-75));
+      margin: 1rem 0;
+    }
+
+    .nutrition-table-wrapper {
+      overflow-x: auto;
+    }
+
+    .nutrition-table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 1rem;
+      font-size: 1.4rem;
+    }
+
+    .nutrition-table th,
+    .nutrition-table td {
+      padding: 1rem 0.8rem;
+      text-align: left;
+      border-bottom: 1px solid rgb(var(--color-border));
+    }
+
+    .nutrition-table th {
+      background: rgb(var(--color-background-2));
+      font-weight: 500;
+      color: rgb(var(--color-foreground));
+    }
+
+    .nutrition-table td {
+      color: rgb(var(--color-foreground));
+    }
+
+    .nutrition-table tr:last-child td {
+      border-bottom: none;
+    }
+
+    /* Mobile Responsive */
+    @media screen and (max-width: 749px) {
+      .accordion-header {
+        padding: 1.2rem;
+      }
+
+      .accordion-header h3 {
+        font-size: 1.4rem;
+      }
+
+      .accordion-inner {
+        padding: 0 1.2rem 1.2rem;
+      }
+
+      .nutrition-table {
+        font-size: 1.2rem;
+      }
+
+      .nutrition-table th,
+      .nutrition-table td {
+        padding: 0.8rem 0.6rem;
+      }
+
+      .serving-size,
+      .ingredients-text,
+      .allergens-info {
+        font-size: 1.2rem;
+      }
+    }
+
+    @media screen and (max-width: 480px) {
+      .nutrition-table th,
+      .nutrition-table td {
+        padding: 0.6rem 0.4rem;
+        font-size: 1.1rem;
+      }
+    }
+  </style>
+
+  <script>
+    document.addEventListener('DOMContentLoaded', function () {
+      const accordionTriggers = document.querySelectorAll('[data-accordion-trigger]');
+
+      // Initialize all accordions as closed
+      accordionTriggers.forEach((trigger) => {
+        const content = trigger.nextElementSibling;
+        trigger.setAttribute('aria-expanded', 'false');
+        content.setAttribute('aria-hidden', 'true');
+
+        trigger.addEventListener('click', function () {
+          const isExpanded = this.getAttribute('aria-expanded') === 'true';
+
+          accordionTriggers.forEach((otherTrigger) => {
+            if (otherTrigger !== this) {
+              const otherContent = otherTrigger.nextElementSibling;
+              otherTrigger.setAttribute('aria-expanded', 'false');
+              otherContent.setAttribute('aria-hidden', 'true');
+            }
+          });
+
+          this.setAttribute('aria-expanded', !isExpanded);
+          content.setAttribute('aria-hidden', isExpanded);
+
+          if (!isExpanded) {
+            this.focus();
+          }
+        });
+
+        // Keyboard support
+        trigger.addEventListener('keydown', function (e) {
+          if (e.key === 'Enter' || e.key === ' ') {
+            e.preventDefault();
+            this.click();
+          }
+        });
+      });
+    });
+  </script>
+{% endif %}
